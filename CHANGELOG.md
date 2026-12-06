@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - fix: a numeric facility no longer stops the plugin loading
 - fix: a log entry without a level logs at DEBUG
 - doc(README): list AUTHPRIV, CRON and FTP facilities
+- doc(README): approving modern-syslog's build under npm 12
 - dep: @haraka/constants 2, @haraka/utils 3, nan 2.30
 - ci: pass secrets to the prettier workflow
 
