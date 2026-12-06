@@ -33,17 +33,22 @@ Sane defaults are chosen for you.
   default syslog configs may try to do something special with this log level.
   FreeBSD and OSX, for example, does not log all messages sent to this log
   level to the same file.
-  Valid options are:
+  Valid options are the platform's syslog facilities, such as:
   MAIL
   KERN
   USER
   DAEMON
   AUTH
+  AUTHPRIV
+  CRON
+  FTP
   SYSLOG
   LPR
   NEWS
   UUCP
   LOCAL0 ... LOCAL7
+
+  An unknown facility logs an error and uses MAIL.
 
 - syslog.general.pid (default: 1)
 
