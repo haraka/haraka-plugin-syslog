@@ -4,6 +4,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+### [2.0.0] - 2026-12-06
+
+- change: ESM, requires Node 24; .d.ts from JSDoc
+- fix: an unknown facility logs an error and uses MAIL
+- fix: a numeric facility no longer stops the plugin loading
+- fix: a log entry without a level logs at DEBUG
+- doc(README): list AUTHPRIV, CRON and FTP facilities
+- doc(README): approving modern-syslog's build under npm 12
+- dep: @haraka/constants 2, @haraka/utils 3, nan 2.30
+- ci: pass secrets to the prettier workflow
+
 ### [1.1.2] - 2026-06-04
 
 - refactor: use `haraka-utils` sanitize()
@@ -70,3 +81,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [1.1.0]: https://github.com/haraka/haraka-plugin-syslog/releases/tag/v1.1.0
 [1.1.1]: https://github.com/haraka/haraka-plugin-syslog/releases/tag/v1.1.1
 [1.1.2]: https://github.com/haraka/haraka-plugin-syslog/releases/tag/v1.1.2
+[2.0.0]: https://github.com/haraka/haraka-plugin-syslog/releases/tag/v2.0.0

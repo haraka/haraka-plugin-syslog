@@ -1,26 +1,47 @@
-'use strict'
+import { OK } from '@haraka/constants'
+import * as utils from '@haraka/utils'
+import posix from 'modern-syslog'
 
-const constants = require('haraka-constants')
-const syslog = require('modern-syslog')
-const utils = require('haraka-utils')
+const OPTIONS = ['pid', 'odelay', 'cons', 'ndelay', 'nowait']
 
-exports.register = function () {
+const PRIORITIES = {
+  INFO: posix.LOG_INFO,
+  NOTICE: posix.LOG_NOTICE,
+  WARN: posix.LOG_WARNING,
+  ERROR: posix.LOG_ERR,
+  CRIT: posix.LOG_CRIT,
+  ALERT: posix.LOG_ALERT,
+  EMERG: posix.LOG_EMERG,
+}
+
+export function register() {
   this.load_syslog_ini()
   this.init_syslog()
   this.register_hook('log', 'syslog')
 }
 
-exports.init_syslog = function () {
+export function init_syslog() {
   let options = 0
-  for (const opt of ['pid', 'odelay', 'cons', 'ndelay', 'nowait']) {
-    if (this.cfg.general[opt]) options |= syslog[`LOG_${opt.toUpperCase()}`]
+  for (const opt of OPTIONS) {
+    if (this.cfg.general[opt]) options |= posix[`LOG_${opt.toUpperCase()}`]
   }
   const name = this.cfg.general.name || 'haraka'
-  const facility = this.cfg.general.facility?.toUpperCase() || 'MAIL'
-  syslog.init(name, options, syslog[`LOG_${facility}`] ?? syslog.LOG_MAIL)
+  posix.init(name, options, posix[`LOG_${this.get_facility()}`])
 }
 
-exports.load_syslog_ini = function () {
+/** @returns {string} a syslog facility name, MAIL when unset or unknown */
+export function get_facility() {
+  const facility = String(this.cfg.general.facility ?? '')
+    .trim()
+    .toUpperCase()
+  if (!facility) return 'MAIL'
+  // posix.facility also maps each code back to its name, so match LOG_ names only
+  if (Object.hasOwn(posix.facility, `LOG_${facility}`)) return facility
+  this.logerror(`facility=${facility} is not a syslog facility, using MAIL`)
+  return 'MAIL'
+}
+
+export function load_syslog_ini() {
   this.cfg = this.config.get(
     'syslog.ini',
     {
@@ -43,42 +64,16 @@ exports.load_syslog_ini = function () {
   if (!this.cfg.general) this.cfg.general = {}
 }
 
-exports.syslog = function (next, logger, log) {
+/**
+ * @param {(code?: number) => void} next
+ * @param {unknown} logger
+ * @param {{ level?: string, data?: unknown }} log
+ */
+export function syslog(next, logger, log) {
   const data = utils.sanitize(log.data, { replacement: ' ', keepTab: true })
-  switch (log.level.toUpperCase()) {
-    case 'INFO':
-      syslog.log(syslog.LOG_INFO, data)
-      break
-    case 'NOTICE':
-      syslog.log(syslog.LOG_NOTICE, data)
-      break
-    case 'WARN':
-      syslog.log(syslog.LOG_WARNING, data)
-      break
-    case 'ERROR':
-      syslog.log(syslog.LOG_ERR, data)
-      break
-    case 'CRIT':
-      syslog.log(syslog.LOG_CRIT, data)
-      break
-    case 'ALERT':
-      syslog.log(syslog.LOG_ALERT, data)
-      break
-    case 'EMERG':
-      syslog.log(syslog.LOG_EMERG, data)
-      break
-    case 'DATA':
-    case 'PROTOCOL':
-    case 'DEBUG':
-      syslog.log(syslog.LOG_DEBUG, data)
-      break
-    default:
-      syslog.log(syslog.LOG_DEBUG, data)
-  }
+  const level = String(log.level ?? '').toUpperCase()
+  posix.log(PRIORITIES[level] ?? posix.LOG_DEBUG, data)
 
-  if (this.cfg.general.always_ok) {
-    next(constants.OK)
-    return
-  }
+  if (this.cfg.general.always_ok) return next(OK)
   next()
 }

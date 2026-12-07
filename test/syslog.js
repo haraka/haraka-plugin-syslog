@@ -1,40 +1,22 @@
-'use strict'
+import assert from 'node:assert/strict'
+import { beforeEach, describe, it, mock } from 'node:test'
 
-const assert = require('node:assert/strict')
-const path = require('node:path')
-const { describe, it, beforeEach } = require('node:test')
+import * as constants from '@haraka/constants'
+import { makePlugin as makeFixturePlugin } from '@haraka/test-fixtures'
+import posix from 'modern-syslog'
 
-const { makePlugin: makeFixturePlugin } = require('haraka-test-fixtures')
-const constants = require('haraka-constants')
-
-// modern-syslog is a native addon that talks to the system logger. Replace it
-// with a recorder that keeps the real numeric LOG_* constants (so the plugin's
-// facility/option bit-math stays meaningful) but captures init()/log() calls.
-const real = require('modern-syslog')
+// modern-syslog talks to the system logger. Record init()/log() calls
+// instead, keeping its real LOG_* constants so the bit-math stays meaningful.
 const calls = { init: [], log: [] }
-const fakeSyslog = new Proxy(
-  {
-    init: (...a) => calls.init.push(a),
-    log: (...a) => calls.log.push(a),
-  },
-  { get: (target, prop) => (prop in target ? target[prop] : real[prop]) },
-)
-const resolved = require.resolve('modern-syslog', {
-  paths: [path.resolve(__dirname, '..')],
-})
-require.cache[resolved] = {
-  id: resolved,
-  filename: resolved,
-  loaded: true,
-  exports: fakeSyslog,
-}
+mock.method(posix, 'init', (...a) => calls.init.push(a))
+mock.method(posix, 'log', (...a) => calls.log.push(a))
 
-const L = real // shorthand for the genuine LOG_* constants
+const L = posix
 
 // Build a plugin whose syslog.ini resolves to `general`. Passing no argument
 // exercises the real config/syslog.ini shipped with the plugin.
 const makePlugin = (general) => {
-  const plugin = makeFixturePlugin('syslog', { register: false })
+  const plugin = makeFixturePlugin('haraka-plugin-syslog', { register: false })
   if (general) plugin.config.get = () => ({ general })
   return plugin
 }
@@ -91,6 +73,21 @@ describe('register', () => {
     assert.equal(calls.init.at(-1)[2], L.LOG_MAIL)
   })
 
+  it('accepts every facility the platform has, e.g. cron', () => {
+    makePlugin({ name: 'haraka', facility: 'cron' }).register()
+    assert.equal(calls.init.at(-1)[2], L.LOG_CRON)
+  })
+
+  it('a numeric facility falls back to LOG_MAIL without throwing', () => {
+    makePlugin({ name: 'haraka', facility: 16 }).register()
+    assert.equal(calls.init.at(-1)[2], L.LOG_MAIL)
+  })
+
+  it('a LOG_* name that is not a facility falls back to LOG_MAIL', () => {
+    makePlugin({ name: 'haraka', facility: 'PID' }).register()
+    assert.equal(calls.init.at(-1)[2], L.LOG_MAIL)
+  })
+
   it('missing name defaults to "haraka"', () => {
     makePlugin({ facility: 'MAIL' }).register()
     assert.equal(calls.init.at(-1)[0], 'haraka')
@@ -131,14 +128,18 @@ describe('init_syslog (hot reload)', () => {
 
 describe('load_syslog_ini', () => {
   it('always leaves cfg.general defined', () => {
-    const plugin = makeFixturePlugin('syslog', { register: false })
+    const plugin = makeFixturePlugin('haraka-plugin-syslog', {
+      register: false,
+    })
     plugin.config.get = () => ({})
     plugin.load_syslog_ini()
     assert.deepEqual(plugin.cfg.general, {})
   })
 
   it('reads the shipped defaults', () => {
-    const plugin = makeFixturePlugin('syslog', { register: false })
+    const plugin = makeFixturePlugin('haraka-plugin-syslog', {
+      register: false,
+    })
     plugin.load_syslog_ini()
     assert.equal(plugin.cfg.general.name, 'haraka')
     assert.equal(plugin.cfg.general.facility, 'MAIL')
@@ -172,6 +173,13 @@ describe('syslog hook', () => {
       assert.equal(action, undefined)
     })
   }
+
+  it('a missing level logs at LOG_DEBUG', () => {
+    const plugin = makePlugin({ name: 'haraka', facility: 'MAIL' })
+    plugin.register()
+    plugin.syslog(() => {}, {}, { data: 'no level' })
+    assert.deepEqual(calls.log.at(-1), [L.LOG_DEBUG, 'no level'])
+  })
 
   it('lower-case level is upper-cased before mapping', () => {
     const plugin = makePlugin({ name: 'haraka', facility: 'MAIL' })

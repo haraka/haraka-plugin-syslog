@@ -6,6 +6,18 @@ Adds syslog support to Haraka. Most log levels in haraka already map to valid
 levels in syslog. Additional log levels in haraka fall under the DEBUG syslog
 level.
 
+# Install
+
+This plugin uses [modern-syslog](https://www.npmjs.com/package/modern-syslog), a native addon that compiles when it installs (node-gyp, which needs a C++ toolchain). npm 12 and newer skip a dependency's install scripts until the project approves them. That leaves modern-syslog unbuilt, and the plugin fails to load with `Cannot find module './build/Release/core.node'`. In the directory of your Haraka install's package.json:
+
+```sh
+npm install haraka-plugin-syslog
+npm install-scripts approve modern-syslog
+npm rebuild modern-syslog
+```
+
+`approve` adds the installed modern-syslog version to `allowScripts` in package.json, so later installs of that version build it.
+
 # Enable
 
 add syslog to config/plugins, near the top of the file.
@@ -33,17 +45,22 @@ Sane defaults are chosen for you.
   default syslog configs may try to do something special with this log level.
   FreeBSD and OSX, for example, does not log all messages sent to this log
   level to the same file.
-  Valid options are:
+  Valid options are the platform's syslog facilities, such as:
   MAIL
   KERN
   USER
   DAEMON
   AUTH
+  AUTHPRIV
+  CRON
+  FTP
   SYSLOG
   LPR
   NEWS
   UUCP
   LOCAL0 ... LOCAL7
+
+  An unknown facility logs an error and uses MAIL.
 
 - syslog.general.pid (default: 1)
 
