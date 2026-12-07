@@ -1,9 +1,9 @@
 #define NAPI_VERSION 8
 #include <node_api.h>
-#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <syslog.h>
+#include <uv.h>
 
 #define CHECK(env, call)                                                       \
   do {                                                                         \
@@ -18,6 +18,10 @@
  * thread makes the calls. openlog and closelog share its queue: that keeps
  * every call in order, and only the writer touches the ident openlog(3)
  * keeps a pointer to.
+ *
+ * Threads come from libuv, which node exports, rather than pthreads:
+ * linking pthread_create on glibc 2.34+ would make the prebuilt addon
+ * refuse to load on older glibc.
  */
 enum op { OP_OPEN, OP_LOG, OP_CLOSE };
 
@@ -29,26 +33,37 @@ struct entry {
   char *text; /* OPEN: ident, LOG: message */
 };
 
-/* lines held while the daemon is stalled; newer ones are dropped */
-#define MAX_QUEUED 10000
+#define MAX_PENDING_LINES 10000
+/* a stalled daemon must not keep the process from exiting */
+#define EXIT_WAIT_NS (2 * 1000 * 1000 * 1000ULL)
 
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t ready = PTHREAD_COND_INITIALIZER;
+static uv_once_t init_once = UV_ONCE_INIT;
+static uv_mutex_t lock;
+static uv_cond_t ready, idle;
 static struct entry *head = NULL, *tail = NULL;
-static size_t queued = 0;
+static size_t pending_lines = 0;
+static int writer_busy = 0;
 static int writer_started = 0;
+static uv_thread_t writer_thread;
 
-static void *writer(void *arg) {
+static void init_sync(void) {
+  if (uv_mutex_init(&lock) || uv_cond_init(&ready) || uv_cond_init(&idle)) {
+    abort();
+  }
+}
+
+static void writer(void *arg) {
   (void)arg;
   char *ident = NULL;
+  uv_mutex_lock(&lock);
   for (;;) {
-    pthread_mutex_lock(&lock);
-    while (!head) pthread_cond_wait(&ready, &lock);
+    while (!head) uv_cond_wait(&ready, &lock);
     struct entry *e = head;
     head = e->next;
     if (!head) tail = NULL;
-    queued--;
-    pthread_mutex_unlock(&lock);
+    if (e->op == OP_LOG) pending_lines--;
+    writer_busy = 1;
+    uv_mutex_unlock(&lock);
 
     switch (e->op) {
       case OP_OPEN:
@@ -68,25 +83,22 @@ static void *writer(void *arg) {
         break;
     }
     free(e);
+
+    uv_mutex_lock(&lock);
+    writer_busy = 0;
+    if (!head) uv_cond_broadcast(&idle);
   }
-  return NULL;
 }
 
-/* At exit, write what the writer thread hasn't reached yet. */
-static void drain(void) {
-  pthread_mutex_lock(&lock);
-  struct entry *e = head;
-  head = tail = NULL;
-  queued = 0;
-  pthread_mutex_unlock(&lock);
-  while (e) {
-    struct entry *next = e->next;
-    /* the process is exiting, so an ident handed to openlog(3) stays */
-    if (e->op == OP_OPEN) openlog(e->text, e->a, e->b);
-    if (e->op == OP_LOG) syslog(e->a, "%s", e->text);
-    if (e->op == OP_CLOSE) closelog();
-    e = next;
+static void wait_for_writer(void) {
+  uint64_t deadline = uv_hrtime() + EXIT_WAIT_NS;
+  uv_mutex_lock(&lock);
+  while (head || writer_busy) {
+    uint64_t now = uv_hrtime();
+    if (now >= deadline) break;
+    uv_cond_timedwait(&idle, &lock, deadline - now);
   }
+  uv_mutex_unlock(&lock);
 }
 
 /* Takes ownership of text. Returns 0 and throws on failure. */
@@ -103,30 +115,28 @@ static int enqueue(napi_env env, enum op op, int a, int b, char *text) {
   e->b = b;
   e->text = text;
 
-  pthread_mutex_lock(&lock);
+  uv_once(&init_once, init_sync);
+  uv_mutex_lock(&lock);
   if (!writer_started) {
-    pthread_t thread;
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    if (pthread_create(&thread, &attr, writer, NULL) != 0) {
-      pthread_attr_destroy(&attr);
-      pthread_mutex_unlock(&lock);
+    if (uv_thread_create(&writer_thread, writer, NULL) != 0) {
+      uv_mutex_unlock(&lock);
       free(text);
       free(e);
       napi_throw_error(env, NULL, "could not start the syslog writer");
       return 0;
     }
-    pthread_attr_destroy(&attr);
-    atexit(drain);
+    atexit(wait_for_writer);
     writer_started = 1;
   }
   /* control entries always queue, so a reopen is never lost */
-  if (op == OP_LOG && queued >= MAX_QUEUED) {
-    pthread_mutex_unlock(&lock);
-    free(text);
-    free(e);
-    return 1;
+  if (op == OP_LOG) {
+    if (pending_lines >= MAX_PENDING_LINES) {
+      uv_mutex_unlock(&lock);
+      free(text);
+      free(e);
+      return 1;
+    }
+    pending_lines++;
   }
   if (tail) {
     tail->next = e;
@@ -134,9 +144,8 @@ static int enqueue(napi_env env, enum op op, int a, int b, char *text) {
     head = e;
   }
   tail = e;
-  queued++;
-  pthread_cond_signal(&ready);
-  pthread_mutex_unlock(&lock);
+  uv_cond_signal(&ready);
+  uv_mutex_unlock(&lock);
   return 1;
 }
 
@@ -160,6 +169,7 @@ static int get_args(napi_env env, napi_callback_info info, size_t want,
                     napi_value *argv) {
   size_t argc = want;
   if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != napi_ok) {
+    napi_throw_error(env, NULL, "napi_get_cb_info failed");
     return 0;
   }
   if (argc < want) {

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import dgram from 'node:dgram'
 import dns from 'node:dns'
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import net from 'node:net'
 import os from 'node:os'
+import path from 'node:path'
 import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 
 import * as constants from '@haraka/constants'
@@ -40,15 +43,20 @@ const registered = (general, network) => {
 }
 
 describe('native transport', native, () => {
-  const calls = { open: [], log: [] }
+  // what reaches syslog(3) isn't readable from a test, so record it at the addon
+  const calls = { open: [], log: [], ops: [] }
   const L = posix
 
   beforeEach(() => {
     calls.open.length = 0
     calls.log.length = 0
-    mock.method(posix, 'openlog', (...a) => calls.open.push(a))
+    calls.ops.length = 0
+    mock.method(posix, 'openlog', (...a) => {
+      calls.open.push(a)
+      calls.ops.push(['openlog', ...a])
+    })
     mock.method(posix, 'syslog', (...a) => calls.log.push(a))
-    mock.method(posix, 'closelog', () => {})
+    mock.method(posix, 'closelog', () => calls.ops.push(['closelog']))
   })
 
   it('registers the syslog function on the log hook', () => {
@@ -112,12 +120,18 @@ describe('native transport', native, () => {
       network: {},
     }
     plugin.init_syslog()
-    assert.equal(posix.closelog.mock.callCount(), 1)
-    assert.deepEqual(calls.open.at(-1), [
-      'relay',
-      L.option.LOG_CONS,
-      L.facility.LOG_LOCAL7,
+    assert.deepEqual(calls.ops, [
+      ['openlog', 'haraka', L.option.LOG_PID, L.facility.LOG_MAIL],
+      ['closelog'],
+      ['openlog', 'relay', L.option.LOG_CONS, L.facility.LOG_LOCAL7],
     ])
+  })
+
+  it('a reload of an unrelated setting keeps the open log', () => {
+    const plugin = registered({ name: 'haraka', facility: 'MAIL' })
+    plugin.cfg.general.always_ok = true
+    plugin.init_syslog()
+    assert.deepEqual(calls.ops, [['openlog', 'haraka', 0, L.facility.LOG_MAIL]])
   })
 
   it('register() opens the log once', () => {
@@ -225,6 +239,20 @@ describe('native addon build', () => {
   it('is built on CI where syslog(3) exists', { skip }, () => {
     assert.ok(posix)
   })
+
+  // node 24 runs on glibc 2.28 (RHEL 8); the prebuilds must load there too
+  it('needs no glibc newer than 2.28', native, () => {
+    const require = createRequire(import.meta.url)
+    const file = require('node-gyp-build').resolve(
+      path.join(import.meta.dirname, '..'),
+    )
+    const binary = fs.readFileSync(file).toString('latin1')
+    const minors = [...binary.matchAll(/GLIBC_2\.(\d+)/g)].map((m) => +m[1])
+    assert.ok(
+      Math.max(0, ...minors) <= 28,
+      `${file} needs GLIBC_2.${Math.max(...minors)}`,
+    )
+  })
 })
 
 describe('native addon', native, () => {
@@ -286,6 +314,22 @@ describe('init_syslog', () => {
     )
     assert.equal(plugin.transport.app_name, '25')
   })
+
+  for (const port of [0, 70000, 1.5, 'syslog']) {
+    it(`port=${port} logs an error and leaves logging off`, () => {
+      const plugin = makePlugin(
+        { name: 'haraka', facility: 'MAIL', transport: 'udp' },
+        { port },
+      )
+      const errors = []
+      plugin.logerror = (msg) => errors.push(msg)
+      plugin.register()
+      plugins.push(plugin)
+      assert.equal(plugin.transport, undefined)
+      assert.match(errors[0], /not a port from 1 to 65535/)
+      plugin.syslog(() => {}, {}, mkLog('INFO'))
+    })
+  }
 })
 
 describe('load_syslog_ini', () => {
@@ -410,18 +454,29 @@ describe('udp transport', () => {
   })
 
   it('resolves a hostname once, not per datagram', async () => {
-    const lookup = mock.method(dns, 'lookup')
+    let answered = false
+    mock.method(dns, 'lookup', (host, cb) => {
+      if (host === 'syslog.test' && !answered) {
+        answered = true
+        return process.nextTick(cb, null, '127.0.0.1', 4)
+      }
+      process.nextTick(
+        cb,
+        Object.assign(new Error(host), { code: 'ENOTFOUND' }),
+      )
+    })
     const t = createTransport('udp', {
       ident: 'h',
       facility: 'MAIL',
-      host: 'localhost',
+      host: 'syslog.test',
       port,
     })
     for (let i = 0; i < 3; i++) t.log('INFO', `line ${i}`)
     await until(() => t.connected)
     t.log('INFO', 'line 3')
+    await until(() => received.length === 4)
     t.close()
-    assert.equal(lookup.mock.callCount(), 1)
+    assert.equal(received.length, 4)
   })
 
   it('does not throw when nothing listens', () => {
@@ -531,6 +586,45 @@ describe('tcp transport', () => {
     await until(() => data.includes('kept'))
     t.close()
     assert.ok(!data.includes('dropped'))
+  })
+
+  it('a reload of an unrelated setting keeps the queued lines', async () => {
+    const plugin = registered(
+      { name: 'haraka', facility: 'MAIL', transport: 'tcp' },
+      { host: '127.0.0.1', port },
+    )
+    plugin.syslog(() => {}, {}, mkLog('INFO', 'queued before the reload'))
+    plugin.cfg.general.always_ok = true
+    plugin.init_syslog()
+    await until(() => data.includes('queued before the reload'))
+    assert.match(data, /queued before the reload/)
+  })
+
+  it('connects to a bracketed IPv6 host', async (t) => {
+    const v6 = net.createServer((s) => {
+      sockets.push(s)
+      s.on('data', (d) => (data += d))
+    })
+    try {
+      await new Promise((resolve, reject) => {
+        v6.once('error', reject)
+        v6.listen(0, '::1', resolve)
+      })
+    } catch {
+      return t.skip('no IPv6 loopback')
+    }
+    const tr = createTransport('tcp', {
+      ident: 'haraka',
+      facility: 'MAIL',
+      host: '[::1]',
+      port: v6.address().port,
+    })
+    tr.log('INFO', 'over ipv6')
+    await until(() => data.includes('over ipv6'))
+    tr.close()
+    for (const s of sockets) s.destroy()
+    await new Promise((resolve) => v6.close(resolve))
+    assert.match(data, / - - over ipv6$/)
   })
 
   it('bounds the queue while disconnected', () => {

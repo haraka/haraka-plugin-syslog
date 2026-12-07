@@ -29,21 +29,26 @@ export function register() {
 }
 
 export function init_syslog() {
-  this.transport?.close()
-  this.transport = undefined
-
   const general = this.cfg.general
   const transport = this.get_transport()
+  const opts = {
+    ident: String(general.name || 'haraka'),
+    facility: this.get_facility(transport),
+    pid: general.pid,
+    options: OPTIONS.filter((opt) => general[opt]),
+    host: this.cfg.network.host,
+    port: this.cfg.network.port,
+    format: this.cfg.network.format,
+  }
+  // a reload of an unrelated setting must not drop a network transport's queue
+  const settings = JSON.stringify([transport, opts])
+  if (this.transport && settings === this.transport_settings) return
+
+  this.transport?.close()
+  this.transport = undefined
+  this.transport_settings = settings
   try {
-    this.transport = createTransport(transport, {
-      ident: String(general.name || 'haraka'),
-      facility: this.get_facility(transport),
-      pid: general.pid,
-      options: OPTIONS.filter((opt) => general[opt]),
-      host: this.cfg.network.host,
-      port: this.cfg.network.port,
-      format: this.cfg.network.format,
-    })
+    this.transport = createTransport(transport, opts)
   } catch (err) {
     this.logerror(err.message)
   }

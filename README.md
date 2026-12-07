@@ -77,7 +77,8 @@ Sane defaults are chosen for you.
     server isn't reading.
 
   udp and tcp hold up to 1000 lines until the server's address resolves
-  or a connection is up. A udp datagram is cut to 8192 bytes.
+  or a connection is up. A udp datagram is cut to 8192 bytes. udp resolves
+  the host once, and again only when a setting above changes.
 
 - syslog.network.host (default: 127.0.0.1)
 - syslog.network.port (default: 514)
