@@ -1,6 +1,6 @@
 {
   "name": "haraka-plugin-syslog",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Haraka plugin that logs to syslog",
   "main": "./index.js",
   "files": [

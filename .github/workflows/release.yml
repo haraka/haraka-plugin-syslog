@@ -24,8 +24,6 @@ jobs:
         include:
           - os: ubuntu-latest
           - os: ubuntu-24.04-arm
-          - os: macos-latest
-          - os: macos-15-intel
           # JavaScript actions run in Alpine containers on x64 runners only
           - os: ubuntu-latest
             container: node:24-alpine
@@ -42,9 +40,9 @@ jobs:
         with:
           node-version: '24'
       - run: npm install --ignore-scripts
-      - run: npx prebuildify --napi --strip ${{ runner.os == 'Linux' && '--tag-libc' || '' }}
+      - run: npx prebuildify --napi --strip --tag-libc
       - name: needs no glibc newer than 2.28
-        if: ${{ runner.os == 'Linux' && !matrix.container }}
+        if: ${{ !matrix.container }}
         run: |
           newest=$(grep -aoh 'GLIBC_2\.[0-9]*' prebuilds/*/*.node | sort -uV | tail -1)
           echo "newest: $newest"
