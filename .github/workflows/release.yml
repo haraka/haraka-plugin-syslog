@@ -16,14 +16,84 @@ jobs:
     permissions:
       contents: write
 
-  publish:
+  prebuild:
     needs: release
     if: needs.release.outputs.changed == 'true'
-    uses: haraka/.github/.github/workflows/publish.yml@master
-    secrets: inherit
-    with:
-      prebuilds: true
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
+          - os: macos-latest
+          - os: macos-15-intel
+          # JavaScript actions run in Alpine containers on x64 runners only
+          - os: ubuntu-latest
+            container: node:24-alpine
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    permissions:
+      contents: read
+    steps:
+      - if: ${{ matrix.container }}
+        run: apk add --no-cache python3 make g++ git
+      - uses: actions/checkout@v6
+      - if: ${{ !matrix.container }}
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm install --ignore-scripts
+      - run: npx prebuildify --napi --strip ${{ runner.os == 'Linux' && '--tag-libc' || '' }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: prebuilds-${{ strategy.job-index }}
+          path: prebuilds/
+
+  publish-npm:
+    needs: prebuild
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org/
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: prebuilds-*
+          path: prebuilds
+          merge-multiple: true
+      - run: npm ci || npm install
+      - run: npm publish --provenance
+
+  publish-ghpr:
+    needs: prebuild
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: prebuilds-*
+          path: prebuilds
+          merge-multiple: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      # prepack runs tsc from devDependencies; install before @haraka/* points at GitHub Packages
+      - run: npm ci || npm install
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: https://npm.pkg.github.com/
+          scope: '@haraka'
+      - run: node .release/js/prepend-scope.cjs @haraka
+      - run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
