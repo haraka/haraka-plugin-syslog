@@ -8,9 +8,9 @@ level.
 
 # Install
 
-The `local` transport logs through the platform's syslog(3), using a small native addon. The package ships it prebuilt for Linux (x64 and arm64 with glibc, x64 with musl) and macOS (arm64 and x64), so those platforms need no compiler.
+The `local` transport logs through the platform's syslog(3), using a small native addon. The package ships it prebuilt for Linux (x64 and arm64 with glibc, x64 with musl), so Linux needs no compiler.
 
-Elsewhere the addon compiles when the plugin installs, with node-gyp and a C toolchain. npm 12 and newer skip install scripts until the project approves them. In the directory of your Haraka install's package.json:
+Elsewhere, macOS included, the addon compiles when the plugin installs, with node-gyp and a C toolchain. npm 12 and newer skip install scripts until the project approves them. In the directory of your Haraka install's package.json:
 
 ```sh
 npm install haraka-plugin-syslog
@@ -19,6 +19,8 @@ npm rebuild haraka-plugin-syslog
 ```
 
 `approve` adds the installed version to `allowScripts` in package.json, so later installs of that version build it.
+
+macOS has no prebuilt addon because `log show` displays the lines a downloaded addon logs as `<compose failure>`, while it reads those from an addon compiled on the Mac.
 
 Where the addon can't be built (Windows, or no compiler), set `transport=udp` or `tcp` to send to a syslog server instead.
 

@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+### [2.1.1] - 2026-12-06
+
+- fix: no macOS prebuilds; log show can't read them
+
 ### [2.1.0] - 2026-12-06
 
 - feat: udp and tcp transports
@@ -93,3 +97,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [1.1.2]: https://github.com/haraka/haraka-plugin-syslog/releases/tag/v1.1.2
 [2.0.0]: https://github.com/haraka/haraka-plugin-syslog/releases/tag/v2.0.0
 [2.1.0]: https://github.com/haraka/haraka-plugin-syslog/releases/tag/v2.1.0
+[2.1.1]: https://github.com/haraka/haraka-plugin-syslog/releases/tag/v2.1.1
