@@ -39,3 +39,5 @@ jspm_packages
 haraka-update.sh
 package-lock.json
 /types/
+/build/
+/prebuilds/

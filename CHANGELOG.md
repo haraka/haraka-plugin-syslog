@@ -4,6 +4,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+### [2.1.0] - 2026-12-06
+
+- feat: udp and tcp transports
+- feat: prebuilt addon for Linux and macOS
+- change: own Node-API addon replaces modern-syslog
+- change: syslog(3) runs on a writer thread
+- fix: reopen with a shorter name kept the old tail
+- doc(README): install and transport settings
+- ci: test on Windows
+
 ### [2.0.0] - 2026-12-06
 
 - change: ESM, requires Node 24; .d.ts from JSDoc
@@ -82,3 +92,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [1.1.1]: https://github.com/haraka/haraka-plugin-syslog/releases/tag/v1.1.1
 [1.1.2]: https://github.com/haraka/haraka-plugin-syslog/releases/tag/v1.1.2
 [2.0.0]: https://github.com/haraka/haraka-plugin-syslog/releases/tag/v2.0.0
+[2.1.0]: https://github.com/haraka/haraka-plugin-syslog/releases/tag/v2.1.0

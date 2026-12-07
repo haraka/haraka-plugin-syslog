@@ -1,30 +1,37 @@
 {
   "name": "haraka-plugin-syslog",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Haraka plugin that logs to syslog",
   "main": "./index.js",
   "files": [
     "CHANGELOG.md",
+    "binding.gyp",
     "config",
     "index.js",
+    "lib",
+    "prebuilds",
+    "src",
     "types"
   ],
   "scripts": {
+    "install": "node-gyp-build || echo \"native syslog not built: use transport=udp or tcp\"",
+    "build": "node-gyp rebuild",
     "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
     "format": "npm run prettier:fix && npm run lint:fix",
-    "lint": "eslint *.js test",
-    "lint:fix": "eslint --fix *.js test",
+    "lint": "eslint *.js lib test",
+    "lint:fix": "eslint --fix *.js lib test",
     "prettier": "npx prettier . --check",
     "prettier:fix": "npx prettier . --write --log-level=warn",
     "qlty": "qlty smells --all",
     "test": "npm run test:types && node --test test/*.js",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"index.js\" test/*.js",
-    "test:coverage:lcov": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include=\"index.js\" --test-reporter=lcov --test-reporter-destination=coverage/lcov.info test/*.js",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"index.js\" --test-coverage-include=\"lib/*.js\" test/*.js",
+    "test:coverage:lcov": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include=\"index.js\" --test-coverage-include=\"lib/*.js\" --test-reporter=lcov --test-reporter-destination=coverage/lcov.info test/*.js",
     "versions": "npx npm-dep-mgr check",
     "versions:fix": "npx npm-dep-mgr update",
     "test:types": "npm run types && tsc -p test/types",
     "types": "tsc -p tsconfig.json",
-    "prepack": "npm run types"
+    "prepack": "npm run types",
+    "build:prebuilds": "prebuildify --napi --strip"
   },
   "repository": {
     "type": "git",
@@ -45,14 +52,15 @@
   "dependencies": {
     "@haraka/constants": "^2.0.0",
     "@haraka/utils": "^3.0.1",
-    "modern-syslog": "^1.2.0",
-    "nan": "^2.30.0"
+    "node-gyp-build": "^4.8.4"
   },
   "devDependencies": {
     "@haraka/eslint-config": "^3.0.1",
     "@haraka/test-fixtures": "^2.0.1",
     "@types/node": "^26.6.11",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "node-gyp": "^13.1.0",
+    "prebuildify": "^6.0.1"
   },
   "prettier": {
     "singleQuote": true,
@@ -72,5 +80,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "gypfile": true
 }

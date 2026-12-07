@@ -8,8 +8,11 @@ const hooks: Array<(...args: any[]) => unknown> = [
 ]
 
 const facility: string = syslog.get_facility.call({ cfg: { general: {} } })
+const transport: 'local' | 'udp' | 'tcp' = syslog.get_transport.call({
+  cfg: { general: {} },
+})
 
 // @ts-expect-error a log entry is an object
 syslog.syslog(() => {}, {}, 'INFO')
 
-export { hooks, facility }
+export { hooks, facility, transport }
