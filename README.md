@@ -8,15 +8,19 @@ level.
 
 # Install
 
-This plugin uses [modern-syslog](https://www.npmjs.com/package/modern-syslog), a native addon that compiles when it installs (node-gyp, which needs a C++ toolchain). npm 12 and newer skip a dependency's install scripts until the project approves them. That leaves modern-syslog unbuilt, and the plugin fails to load with `Cannot find module './build/Release/core.node'`. In the directory of your Haraka install's package.json:
+The `local` transport logs through the platform's syslog(3), using a small native addon. The package ships it prebuilt for Linux (x64 and arm64 with glibc, x64 with musl) and macOS (arm64 and x64), so those platforms need no compiler.
+
+Elsewhere the addon compiles when the plugin installs, with node-gyp and a C toolchain. npm 12 and newer skip install scripts until the project approves them. In the directory of your Haraka install's package.json:
 
 ```sh
 npm install haraka-plugin-syslog
-npm install-scripts approve modern-syslog
-npm rebuild modern-syslog
+npm install-scripts approve haraka-plugin-syslog
+npm rebuild haraka-plugin-syslog
 ```
 
-`approve` adds the installed modern-syslog version to `allowScripts` in package.json, so later installs of that version build it.
+`approve` adds the installed version to `allowScripts` in package.json, so later installs of that version build it.
+
+Where the addon can't be built (Windows, or no compiler), set `transport=udp` or `tcp` to send to a syslog server instead.
 
 # Enable
 
@@ -62,9 +66,31 @@ Sane defaults are chosen for you.
 
   An unknown facility logs an error and uses MAIL.
 
+- syslog.general.transport (default: local)
+
+  - local: the platform's syslog(3), via the native addon. A writer thread
+    makes the calls, so a stalled syslog daemon can't block Haraka; it
+    holds up to 10000 lines, then drops new ones.
+  - udp: send to the syslog server in `[network]` (RFC 5426)
+  - tcp: send to the syslog server in `[network]`, framed by octet count
+    (RFC 6587). It reconnects with backoff, and drops lines while the
+    server isn't reading.
+
+  udp and tcp hold up to 1000 lines until the server's address resolves
+  or a connection is up. A udp datagram is cut to 8192 bytes. udp resolves
+  the host once, and again only when a setting above changes.
+
+- syslog.network.host (default: 127.0.0.1)
+- syslog.network.port (default: 514)
+- syslog.network.format (default: rfc5424)
+
+  The message format for udp and tcp: `rfc5424` or the older BSD `rfc3164`.
+
 - syslog.general.pid (default: 1)
 
   Option to put the PID in the log message.
+
+The odelay, ndelay, cons and nowait options apply to the local transport.
 
 - syslog.general.odelay (default: 1)
 
